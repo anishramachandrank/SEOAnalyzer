@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Search, Sparkles } from "lucide-react";
 import { analyzeUrlSchema, type AnalyzeUrl, type SEOAnalysis } from "@shared/schema";
+import { apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Form, FormControl, FormField, FormItem, FormMessage } from "@/components/ui/form";
@@ -14,7 +15,7 @@ import { ValidationFeedback } from "@/components/seo/validation-feedback";
 import { ResultsSkeleton } from "@/components/seo/results-skeleton";
 
 export default function Home() {
-  const [analyzedUrl, setAnalyzedUrl] = useState<string>("");
+  const [seoData, setSeoData] = useState<SEOAnalysis | null>(null);
   
   const form = useForm<AnalyzeUrl>({
     resolver: zodResolver(analyzeUrlSchema),
@@ -23,13 +24,24 @@ export default function Home() {
     },
   });
 
-  const { data: seoData, isLoading, error } = useQuery<SEOAnalysis>({
-    queryKey: ["/api/analyze", analyzedUrl],
-    enabled: !!analyzedUrl,
+  const analyzeMutation = useMutation({
+    mutationFn: async (data: AnalyzeUrl) => {
+      const res = await apiRequest("POST", "/api/analyze", data);
+      return await res.json() as SEOAnalysis;
+    },
+    onMutate: () => {
+      setSeoData(null);
+    },
+    onSuccess: (data) => {
+      setSeoData(data);
+    },
+    onError: () => {
+      setSeoData(null);
+    },
   });
 
   const onSubmit = (data: AnalyzeUrl) => {
-    setAnalyzedUrl(data.url);
+    analyzeMutation.mutate(data);
   };
 
   return (
@@ -78,10 +90,10 @@ export default function Home() {
                           type="submit"
                           size="lg"
                           className="h-14 px-8 rounded-xl font-semibold"
-                          disabled={isLoading}
+                          disabled={analyzeMutation.isPending}
                           data-testid="button-analyze"
                         >
-                          {isLoading ? "Analyzing..." : "Analyze"}
+                          {analyzeMutation.isPending ? "Analyzing..." : "Analyze"}
                         </Button>
                       </div>
                     </FormControl>
@@ -92,7 +104,7 @@ export default function Home() {
             </form>
           </Form>
 
-          {error && (
+          {analyzeMutation.isError && (
             <div className="rounded-xl border border-destructive/50 bg-destructive/10 p-6" data-testid="error-message">
               <p className="text-sm font-medium text-destructive">
                 Failed to analyze URL. Please check the URL and try again.
@@ -100,9 +112,9 @@ export default function Home() {
             </div>
           )}
 
-          {isLoading && <ResultsSkeleton />}
+          {analyzeMutation.isPending && <ResultsSkeleton />}
 
-          {!isLoading && seoData && (
+          {!analyzeMutation.isPending && !analyzeMutation.isError && seoData && (
             <div className="space-y-8 animate-in fade-in duration-500">
               <ValidationFeedback seoData={seoData} />
               
@@ -118,7 +130,7 @@ export default function Home() {
             </div>
           )}
 
-          {!isLoading && !seoData && !error && (
+          {!analyzeMutation.isPending && !seoData && !analyzeMutation.isError && (
             <div className="text-center py-12">
               <div className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-muted mb-4">
                 <Search className="h-8 w-8 text-muted-foreground" />
